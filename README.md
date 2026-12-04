@@ -31,6 +31,15 @@ Semua berjalan atas Cloudflare (free plan):
 
 Tambah buku baru: **Tambah atau ubah buku**, kemudian muat naik PDF, EPUB dan kulit (JPG) di jadual Buku.
 
+## Import fail dari link (cron)
+
+Fail besar boleh ditarik terus dari link awam (contoh Google Drive) oleh Worker sendiri:
+
+1. Simpan senarai kerja dalam D1, `settings.import_queue`, contoh
+   `[{"book":"jom-main-catur","type":"pdf","url":"https://drive.usercontent.google.com/download?id=FILE_ID&export=download&confirm=t"}]`.
+2. Hidupkan cron Worker (contoh `* * * * *`). Setiap jalan, Worker ambil fail, semak jenisnya dan simpan dalam KV.
+3. Keputusan ada dalam `settings.import_log`. Matikan semula cron bila siap.
+
 ## Pembangunan
 
 ```bash

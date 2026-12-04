@@ -325,6 +325,43 @@ async function saveFile(env, bookId, type, body, size) {
   await env.DB.prepare(`UPDATE books SET ${col} = 1, cover_v = cover_v + ? WHERE id = ?`).bind(type === "cover" ? 1 : 0, bookId).run();
 }
 
+// Fetch a file from a direct link (for example a public Google Drive download link) and store it.
+async function importFromUrl(env, bookId, type, url) {
+  const r = await fetch(String(url || ""), { redirect: "follow" });
+  if (!r.ok) throw new Error(`Gagal ambil fail (HTTP ${r.status}).`);
+  const buf = await r.arrayBuffer();
+  const head = new Uint8Array(buf.slice(0, 4));
+  const isPdf = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46;
+  const isZip = head[0] === 0x50 && head[1] === 0x4b;
+  const isJpg = head[0] === 0xff && head[1] === 0xd8;
+  if ((type === "pdf" && !isPdf) || (type === "epub" && !isZip) || (type === "cover" && !isJpg)) {
+    throw new Error("Link itu bukan fail " + type.toUpperCase() + " terus.");
+  }
+  await saveFile(env, bookId, type, buf, buf.byteLength);
+  return buf.byteLength;
+}
+
+// Cron: work through settings.import_queue, a JSON list of {book, type, url}, one job at a time.
+async function runImportQueue(env) {
+  let queue = JSON.parse(await getSetting(env, "import_queue", "[]"));
+  const log = JSON.parse(await getSetting(env, "import_log", "[]"));
+  const put = (k, v) =>
+    env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(k, JSON.stringify(v)).run();
+  while (queue.length) {
+    const job = queue.shift();
+    try {
+      const size = await importFromUrl(env, job.book, job.type, job.url);
+      log.push({ ...job, ok: true, size, at: new Date().toISOString() });
+    } catch (e) {
+      job.tries = (job.tries || 0) + 1;
+      if (job.tries < 3) queue.push(job);
+      log.push({ book: job.book, type: job.type, ok: false, error: String(e.message || e), at: new Date().toISOString() });
+    }
+    await put("import_queue", queue);
+    await put("import_log", log.slice(-50));
+  }
+}
+
 async function adminApi(request, env, path) {
   const method = request.method;
   const origin = new URL(request.url).origin;
@@ -347,14 +384,8 @@ async function adminApi(request, env, path) {
 
   m = path.match(/^\/admin\/api\/import\/([a-z0-9-]+)\/(pdf|epub|cover)$/);
   if (m) {
-    const r = await fetch(String(body.url || ""), { redirect: "follow" });
-    if (!r.ok) return json({ error: `Gagal ambil fail (HTTP ${r.status}).` }, 400);
-    const buf = await r.arrayBuffer();
-    const head = new TextDecoder().decode(buf.slice(0, 15));
-    if (m[2] === "pdf" && !head.startsWith("%PDF")) return json({ error: "Link itu bukan fail PDF terus." }, 400);
-    if (m[2] === "epub" && !head.startsWith("PK")) return json({ error: "Link itu bukan fail EPUB terus." }, 400);
-    await saveFile(env, m[1], m[2], buf, buf.byteLength);
-    return json({ ok: true, size: buf.byteLength });
+    const size = await importFromUrl(env, m[1], m[2], body.url);
+    return json({ ok: true, size });
   }
 
   if (path === "/admin/api/buyer") {
@@ -513,6 +544,10 @@ load();
 
 // ---------- router ----------
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runImportQueue(env));
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
