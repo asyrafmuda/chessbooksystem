@@ -1,0 +1,13 @@
+{
+  "name": "chessbooksystem",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply bukucatur-db --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

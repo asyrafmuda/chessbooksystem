@@ -1,0 +1,14 @@
+name = "bukucatur"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bukucatur-db"
+database_id = "5d9b8074-6a4a-4a45-937a-9f0a8a32bb19"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "7a21729fed554003aba1f3955a5b5595"
